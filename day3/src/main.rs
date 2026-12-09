@@ -1,45 +1,39 @@
-use::std::fs;
-use::std::collections::HashSet;
+use std::collections::HashSet;
+use std::fs;
 
-
-#[derive(Debug, Hash, Eq, PartialEq, Clone, Ord, PartialOrd)]
-struct HashPosition{
+#[derive(Clone, Copy, Eq, Hash, PartialEq)]
+struct HashPosition {
     row: isize,
-    col: isize
+    col: isize,
 }
 
-#[derive(Debug, Hash, Eq, PartialEq)]
-struct Square{
-    corners: Vec<HashPosition>,
-}
-
-fn read_file_input(file_path: &str) -> Vec<Vec<char>>{
-    let mut map: Vec<Vec<char>> =  Vec::new();
+fn read_file_input(file_path: &str) -> Vec<Vec<char>> {
     let contents = fs::read_to_string(file_path).expect("Failed to read file");
-    for line in contents.lines(){
-        map.push(line.chars().collect());
-    }
-    map
+    contents
+        .lines()
+        .map(|line| line.chars().collect())
+        .collect()
 }
 
-fn part1_number_of_squares(map: Vec<Vec<char>>) -> usize{
+fn part1_number_of_squares(map: &[Vec<char>]) -> usize {
     let mut count = 0;
-    for r in 0..map.len(){
-        for c in 0..map[r].len(){
-            if map[r][c] == '#' {
-                for second_c in (c+1)..map[r].len(){
-                    if map[r][second_c] == '#'{
-                        // possible square:
-                        let difference = second_c-c;
-                        if r + difference >= map.len() {
-                            continue;
-                        }
-                        let bottom_left = map[r+difference][c];
-                        let bottom_right = map[r+difference][second_c];
-                        if bottom_left == '#' && bottom_right == '#' {
-                            count += 1;
-                        }
-                    }
+
+    for (r, row) in map.iter().enumerate() {
+        for (c, &top_left) in row.iter().enumerate() {
+            if top_left != '#' {
+                continue;
+            }
+
+            for (second_c, &top_right) in row.iter().enumerate().skip(c + 1) {
+                let difference = second_c - c;
+                let Some(bottom_row) = map.get(r + difference) else {
+                    break;
+                };
+
+                let bottom_left = bottom_row.get(c);
+                let bottom_right = bottom_row.get(second_c);
+                if top_right == '#' && bottom_left == Some(&'#') && bottom_right == Some(&'#') {
+                    count += 1;
                 }
             }
         }
@@ -47,75 +41,60 @@ fn part1_number_of_squares(map: Vec<Vec<char>>) -> usize{
 
     count
 }
-fn part2_rotated_number_of_squares(map: Vec<Vec<char>>) -> usize{
-    let mut count = 0;
-    let row_len = map.len() as isize;
-    let col_len = map[0].len() as isize;
-
-    // load all of the values into a hashset - struct
-
+fn part2_rotated_number_of_squares(map: &[Vec<char>]) -> usize {
     let mut hash_coords = HashSet::new();
-    let mut seen_squares = HashSet::new();
-    let mut arr = Vec::new();
-
-    for r in 0..row_len{
-        for c in 0..col_len{
-            if map[r as usize][c as usize] == '#'{
-                hash_coords.insert(HashPosition{row: r as isize, col: c as isize});
-                arr.push(HashPosition{row: r as isize, col: c as isize});
+    for (r, row) in map.iter().enumerate() {
+        for (c, &cell) in row.iter().enumerate() {
+            if cell == '#' {
+                hash_coords.insert(HashPosition {
+                    row: r as isize,
+                    col: c as isize,
+                });
             }
         }
     }
-    //compute the diagonal values (for entire line)
-    for A in &hash_coords{
-        for B in &hash_coords{
-            if A == B {
+
+    let mut matching_sides = 0;
+    for &a in &hash_coords {
+        for &b in &hash_coords {
+            if a == b {
                 continue;
             }
-            let dr = B.row - A.row;
-            let dc = B.col - A.col;
 
-            // clockwise rotation
+            let dr = b.row - a.row;
+            let dc = b.col - a.col;
+
+            // Rotate the side by 90 degrees to find the opposite corners.
             let rotated_dr = dc;
             let rotated_dc = -dr;
+            let opposite_a = HashPosition {
+                row: a.row + rotated_dr,
+                col: a.col + rotated_dc,
+            };
+            let opposite_b = HashPosition {
+                row: b.row + rotated_dr,
+                col: b.col + rotated_dc,
+            };
 
-            let new_row1 = A.row + rotated_dr;
-            let new_col1 = A.col + rotated_dc;
-
-            let new_row2 = B.row + rotated_dr;
-            let new_col2 = B.col + rotated_dc; 
-
-            let mut corners = vec![
-                A.clone(),
-                B.clone(),
-                HashPosition { row: new_row1, col: new_col1 },
-                HashPosition { row: new_row2, col: new_col2 },
-            ];
-            corners.sort();
-            let square = Square { corners };
-
-            if hash_coords.contains(&HashPosition{row: new_row1, col: new_col1}) && hash_coords.contains(&HashPosition{row: new_row2, col: new_col2}) && !seen_squares.contains(&square){
-                seen_squares.insert(square);
-                count += 1;
+            if hash_coords.contains(&opposite_a) && hash_coords.contains(&opposite_b) {
+                matching_sides += 1;
             }
-            
         }
     }
 
-    count
+    // Each square is found once per side when traversed in the same direction.
+    matching_sides / 4
 }
 
 fn main() {
     let map = read_file_input("puzzle.txt");
 
-    let c1 = part1_number_of_squares(map.clone());
+    let c1 = part1_number_of_squares(&map);
     println!("{}", c1);
 
-    let c2 = part2_rotated_number_of_squares(map.clone());
+    let c2 = part2_rotated_number_of_squares(&map);
     println!("{}", c2);
-    
 }
-
 
 #[cfg(test)]
 mod tests;
