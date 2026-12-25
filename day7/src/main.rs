@@ -139,99 +139,110 @@ fn part1(known: HashMap<String, Coord>, from_unknowns: HashMap<String, FromCoord
 }
 
 
+fn add_point(cols: &mut HashMap<String, usize>, name: &str){
+    let next = cols.len();
+    cols.entry(name.to_string()).or_insert(next);
+}
+
+
 fn part2(rules: Vec<(String, Point)>) -> (i32, i32){
 
-    let mut map: HashMap<String, Coord> = HashMap::new();
+    let mut cols: HashMap<String, usize> = HashMap::new();
 
-    while map.get("X").is_none(){
-        let map_length = map.len();
+    for (id, point) in &rules{
+        add_point(&mut cols, id);
 
-        for (id, point) in &rules{
-            if let Point::Known(c) = point{
-                map.insert(id.clone(), c.clone());
-            }
-            else if let Point::From(f) = point{
-                // id = B
-                // f = (inner_id, coord)
-                // ("B is +17,-161 from A")
-                let (inner_id, offset) = (f.id.clone(), f.coord);
-                // B is none;
-                if map.get(id).is_none(){
-                    // A is none:
-                    if map.get(&inner_id).is_none(){
-                        continue;                         
-                    }
-                    // A is not none:
-                    else{
-                        let inner_coord = map.get(&inner_id).unwrap();
-                        map.insert(id.clone(), Coord{
-                            x: inner_coord.x + offset.x,
-                            y: inner_coord.y + offset.y
-                        });
-                    }     
-                }
-                // B is not None:
-                else{
-                    // A is None:
-                    let b_coords = map.get(id).unwrap();
-                    map.insert(inner_id, Coord{
-                        x: b_coords.x - offset.x,
-                        y: b_coords.y - offset.y
-
-                    });                    
-                }            
-                
-            }
-            else if let Point::Between(b) = point{
-                // ("D is between E and C")
-                let (e, c) = (b.varX.clone(), b.varY.clone());
-                // D is unknown, E and C are known
-                if map.get(id).is_none() && map.get(&e).is_some() && map.get(&c).is_some(){
-                    let (e_coords, c_coords) = (map.get(&e).unwrap(), map.get(&c).unwrap());
-                    map.insert(id.clone(), Coord {
-                        x: (e_coords.x + c_coords.x) / 2,
-                        y: (e_coords.y + c_coords.y) / 2
-                    });
-                }
-
-                // D and E are known and C is unknown:
-                else if map.get(id).is_some() && map.get(&e).is_some() && map.get(&c).is_none(){
-                    let (d_coords, e_coords) = (map.get(id).unwrap(), map.get(&e).unwrap());
-                    map.insert(c, Coord{
-                        x: 2*d_coords.x - e_coords.x,
-                        y: 2*d_coords.y - e_coords.y
-                    });
-
-                }
-
-                // D and C are known and E is unknown:
-                else if map.get(id).is_some() && map.get(&e).is_none() && map.get(&c).is_some(){
-                    let (d_coords, c_coords) = (map.get(id).unwrap(), map.get(&c).unwrap());
-                    map.insert(e, Coord{
-                        x: 2*d_coords.x - c_coords.x,
-                        y: 2*d_coords.y - c_coords.y
-                    });
-                }
-
-                // D is unknown and either E or C are unknown:
-                else{
-                    continue;
-                }
-
-                
-            }
-
+        if let Point::From(f) = point{
+            add_point(&mut cols, &f.id);
         }
-
-        if map_length == map.len(){
-            panic!("Map size has not changed!");
+        else if let Point::Between(b) = point{
+            add_point(&mut cols, &b.varX);
+            add_point(&mut cols, &b.varY);
         }
-
     }
 
-    let X = map.get("X").unwrap();
-    
-    (X.x, X.y)
+     let n = cols.len();
+    let x_col = cols["X"];
+
+    // turn every rule into a row, last two numbers are x and y
+    let mut rows: Vec<Vec<f64>> = Vec::new();
+
+    for (id, point) in &rules{
+        let mut row = vec![0.0; n + 2];
+
+        match point{
+            // A = 10,20
+            Point::Known(c) => {
+                row[cols[id]] = 1.0;
+                row[n] = c.x as f64;
+                row[n + 1] = c.y as f64;
+            }
+            // B - A = 17,-161
+            Point::From(f) => {
+                row[cols[id]] = 1.0;
+                row[cols[&f.id]] = -1.0;
+                row[n] = f.coord.x as f64;
+                row[n + 1] = f.coord.y as f64;
+            }
+            // 2D - E - C = 0,0
+            Point::Between(b) => {
+                row[cols[id]] = 2.0;
+                row[cols[&b.varX]] = -1.0;
+                row[cols[&b.varY]] = -1.0;
+            }
+        }
+        rows.push(row);
+    }
+
+    // clear every column except X
+    let mut used = 0;
+
+    for col in 0..n{
+        if col == x_col{
+            continue;
+        }
+
+        // find the unused row with the biggest number in this column
+        let mut best = used;
+        for i in used..rows.len(){
+            if rows[i][col].abs() > rows[best][col].abs(){
+                best = i;
+            }
+        }
+
+        // no unused rows left, or this column is already all zeros
+        if best >= rows.len() || rows[best][col].abs() < 1e-9{
+            continue;
+        }
+
+        rows.swap(used, best);
+        let pivot = rows[used].clone();
+        used += 1;
+
+        // subtract it from the rows below so this column becomes 0
+        for i in used..rows.len(){
+            let factor = rows[i][col] / pivot[col];
+            if factor == 0.0{
+                continue;
+            }
+            for j in 0..n + 2{
+                rows[i][j] -= factor * pivot[j];
+            }
+        }
+    }
+
+    // the rows left over only have X in them
+    for i in used..rows.len(){
+        let x_count = rows[i][x_col];
+        if x_count.abs() > 1e-9{
+            let x = rows[i][n] / x_count;
+            let y = rows[i][n + 1] / x_count;
+            return (x.round() as i32, y.round() as i32);
+        }
+    }
+
+    panic!("X can't be worked out from these rules!");
+
 
 }
 
